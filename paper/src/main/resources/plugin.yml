@@ -7,7 +7,7 @@ authors: [ Xspeed ]
 commands:
   streamotes:
     description: Streamotes configuration management
-    usage: /<command> [reload]
+    usage: /<command> [emojis|reload|force-reload]
     aliases: [ streamotes ]
 permissions:
   xeed.mc.streamotes:

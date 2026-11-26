@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "fun.oxean.streamotes.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "EmoteHttpMixin",
+    "StreamotesConfigMixin",
+    "ChatWrapMixin",
+    "ChatGlyphMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
