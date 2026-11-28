@@ -1,0 +1,56 @@
+name: Release Oxean Streamotes
+
+on:
+  push:
+    tags:
+      - 'oxean-addon-v*'
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install pinned Temurin 25
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/temurin-25.tar.gz"
+          java_home="$RUNNER_TEMP/temurin-25"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 120 \
+            'https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz' -o "$archive"
+          printf '%s  %s\n' '760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0' "$archive" | sha256sum --check
+          mkdir "$java_home"
+          tar -xzf "$archive" --strip-components=1 -C "$java_home"
+          echo "JAVA_HOME=$java_home" >> "$GITHUB_ENV"
+          echo "$java_home/bin" >> "$GITHUB_PATH"
+      - name: Build add-on from tag
+        id: build
+        shell: bash
+        run: |
+          version=$(jq -er .version oxean-addon/resources/fabric.mod.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$GITHUB_REF_NAME" == "oxean-addon-v$version" ]]
+          bash oxean-addon/build-release.sh
+          artifact="oxean-addon/out/oxean-streamotes-$version.jar"
+          unzip -tq "$artifact"
+          (cd "$(dirname "$artifact")" && sha256sum "$(basename "$artifact")" > "$(basename "$artifact").sha256")
+          echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
+      - name: Attest JAR provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: ${{ steps.build.outputs.artifact }}
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ steps.build.outputs.artifact }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$ARTIFACT" "$ARTIFACT.sha256" \
+            --verify-tag --latest --title "Oxean Streamotes ${GITHUB_REF_NAME#oxean-addon-v}" \
+            --notes "Fabric add-on for Minecraft Java 26.3 and Streamotes 1.2.16. Verify the JAR with `gh attestation verify $(basename "$ARTIFACT") -R $GITHUB_REPOSITORY`."

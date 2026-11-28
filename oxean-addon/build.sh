@@ -9,4 +9,6 @@ trap 'rm -rf -- "$classes"' EXIT
 mapfile -d '' sources < <(find src -name '*.java' -print0)
 javac -encoding UTF-8 -proc:none --release 25 -cp "$OXEAN_CLIENT_CLASSPATH" -d "$classes" "${sources[@]}"
 cp -R resources/. "$classes/"
-jar --create --file out/oxean-streamotes-1.1.0.jar -C "$classes" .
+version=$(sed -n 's/^    "version": "\([0-9.]*\)",$/\1/p' "$classes/fabric.mod.json")
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+jar --create --date=2020-01-01T00:00:00Z --file "out/oxean-streamotes-$version.jar" -C "$classes" .
