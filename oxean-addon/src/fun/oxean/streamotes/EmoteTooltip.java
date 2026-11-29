@@ -87,8 +87,16 @@ public final class EmoteTooltip {
         }
         Component labels = Minecraft.getInstance().getResourceManager().getResource(OXEAN_FONT_FILE).isPresent()
             ? text.copy().withStyle(style -> style.withFont(OXEAN_FONT)) : text;
-        for (var line : font.split(labels, maxWidth)) {
-            parts.add(new CenteredText(line));
+        var lines = font.split(labels, maxWidth);
+        int top = 0;
+        int bottom = font.lineHeight;
+        for (var line : lines) {
+            var bounds = font.prepareText(line, 0, 0, 0xFFFFFFFF, false, false, 0).bounds();
+            top = Math.min(top, bounds.top());
+            bottom = Math.max(bottom, bounds.bottom());
+        }
+        for (var line : lines) {
+            parts.add(new CenteredText(line, -top, bottom - top + 1));
         }
         return parts;
     }
@@ -111,7 +119,7 @@ public final class EmoteTooltip {
         }
     }
 
-    private record CenteredText(FormattedCharSequence line) implements ClientTooltipComponent {
+    private record CenteredText(FormattedCharSequence line, int baselineOffset, int rowHeight) implements ClientTooltipComponent {
         @Override
         public int getWidth(Font font) {
             return font.width(line);
@@ -119,12 +127,12 @@ public final class EmoteTooltip {
 
         @Override
         public int getHeight(Font font) {
-            return font.lineHeight + 1;
+            return rowHeight;
         }
 
         @Override
         public void extractImage(Font font, int x, int y, int width, int height, GuiGraphicsExtractor graphics) {
-            graphics.text(font, line, x + (width - getWidth(font)) / 2, y, 0xFFFFFFFF, false);
+            graphics.text(font, line, x + (width - getWidth(font)) / 2, y + baselineOffset, 0xFFFFFFFF, false);
         }
     }
 
