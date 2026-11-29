@@ -14,7 +14,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import xeed.mc.streamotes.Compat;
 import xeed.mc.streamotes.DrawerCommons;
-import xeed.mc.streamotes.EmoticonGlyph;
 import xeed.mc.streamotes.GlyphCommons;
 
 @Mixin(value = GlyphCommons.class, remap = false)
@@ -63,10 +62,6 @@ abstract class ChatGlyphMixin {
             x = anchor[0] + (anchor[2] - width) * .5f;
         }
         y += (height - size.height()) * .5f - spacing - 1f;
-        if ((flags & (ChatLayers.FLIP_X | ChatLayers.FLIP_Y | ChatLayers.ROTATED)) != 0) {
-            result.setReturnValue(new TransformedGlyph(icon, x, y, width, size.height(), state.color, flags));
-        } else {
-            result.setReturnValue(new EmoticonGlyph(icon, x, y, width, size.height(), state.color));
-        }
+        result.setReturnValue(new TransformedGlyph(icon, x, y, width, size.height(), state.color, flags));
     }
 }

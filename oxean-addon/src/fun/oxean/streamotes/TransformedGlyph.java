@@ -27,9 +27,14 @@ public final class TransformedGlyph extends EmoticonGlyph {
     @Override
     public TextRenderable.Styled createGlyph(float x, float y, int color, int shadow, Style style, float bold, float offset) {
         var original = super.createGlyph(x, y, color, shadow, style, bold, offset);
+        var hoverStyle = style.withInsertion(null);
         return new TextRenderable.Styled() {
             @Override
             public void render(Matrix4fc transform, VertexConsumer vertices, int light, boolean seeThrough) {
+                if ((flags & (ChatLayers.FLIP_X | ChatLayers.FLIP_Y | ChatLayers.ROTATED)) == 0) {
+                    original.render(transform, vertices, light, seeThrough);
+                    return;
+                }
                 if (icon.isAnimated()) {
                     icon.updateAnimation();
                 }
@@ -77,7 +82,7 @@ public final class TransformedGlyph extends EmoticonGlyph {
 
             @Override
             public Style style() {
-                return original.style();
+                return hoverStyle;
             }
         };
     }

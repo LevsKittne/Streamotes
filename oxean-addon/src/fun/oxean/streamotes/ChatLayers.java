@@ -72,14 +72,14 @@ public final class ChatLayers {
         if (width <= 0) {
             return new Size(0, height);
         }
-        if ((flags & WIDE) != 0) {
-            width = Math.max(width, height * 4);
-        }
         if ((flags & ROTATED) != 0) {
+            if ((flags & WIDE) != 0) {
+                return new Size(height, height);
+            }
             float scale = Math.min(1, height / width);
             return new Size(height * scale, width * scale);
         }
-        return new Size(width, height);
+        return new Size((flags & WIDE) == 0 ? width : Math.max(width, height * 4), height);
     }
 
     public static float advance(Emoticon icon, int flags) {
@@ -89,11 +89,15 @@ public final class ChatLayers {
     public static FormattedText joinOverlays(FormattedText text) {
         var stack = new Stack();
         text.visit(stack::append, Style.EMPTY);
+        stack.flushGroup();
         stack.flushPending();
         return stack.changed ? stack.output.getResultOrEmpty() : text;
     }
 
     public record Size(float width, float height) {
+    }
+
+    record Layer(Emoticon emote, Style style, List<String> modifiers, boolean explicit) {
     }
 
     private static int modifier(String token) {
@@ -111,7 +115,8 @@ public final class ChatLayers {
     private static final class Stack {
         private final ComponentCollector output = new ComponentCollector();
         private final List<FormattedText> pending = new ArrayList<>();
-        private boolean hasBase;
+        private final List<Layer> group = new ArrayList<>();
+        private final List<String> modifierTokens = new ArrayList<>();
         private boolean explicitOverlay;
         private int modifiers;
         private int prefixStart;
@@ -143,33 +148,51 @@ public final class ChatLayers {
                 }
                 if ((flag & ROTATED) != 0) {
                     modifiers &= ~ROTATED;
+                    modifierTokens.removeIf(token -> (modifier(token) & ROTATED) != 0);
                 }
                 modifiers |= flag;
+                if (!modifierTokens.contains(value)) {
+                    modifierTokens.add(value);
+                }
                 pending.add(span);
                 return;
             }
+            boolean hasBase = !group.isEmpty();
             if (value.equals("+") && hasBase && modifiers == 0 && !explicitOverlay) {
                 explicitOverlay = true;
                 pending.add(span);
                 return;
             }
             if (emote == null) {
+                flushGroup();
                 flushPending();
                 output.append(span);
-                hasBase = false;
                 return;
             }
             boolean overlay = hasBase && (explicitOverlay || isOverlay(emote));
+            if (!overlay) {
+                flushGroup();
+            }
             if (overlay || (hasBase && (modifiers & NO_SPACE) != 0)) {
                 pending.clear();
             } else if (modifiers != 0) {
                 pending.subList(prefixStart, pending.size()).clear();
             }
             int flags = modifiers | (overlay ? OVERLAY : 0);
+            group.add(new Layer(emote, style.withInsertion(MARKS[flags]), List.copyOf(modifierTokens), explicitOverlay));
             flushPending();
-            output.append(FormattedText.of(Character.toString(PLACEHOLDER), style.withInsertion(MARKS[flags])));
             changed = true;
-            hasBase = true;
+        }
+
+        private void flushGroup() {
+            if (group.isEmpty()) {
+                return;
+            }
+            var hover = EmoteTooltip.hover(group);
+            for (var layer : group) {
+                output.append(FormattedText.of(Character.toString(PLACEHOLDER), layer.style().withHoverEvent(hover)));
+            }
+            group.clear();
         }
 
         private void flushPending() {
@@ -177,6 +200,7 @@ public final class ChatLayers {
             pending.clear();
             explicitOverlay = false;
             modifiers = 0;
+            modifierTokens.clear();
         }
 
         private static boolean isHorizontalSpace(int code) {

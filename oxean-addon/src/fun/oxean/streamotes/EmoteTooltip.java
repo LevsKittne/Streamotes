@@ -1,0 +1,142 @@
+package fun.oxean.streamotes;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.StringJoiner;
+import java.util.WeakHashMap;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.util.FormattedCharSequence;
+
+public final class EmoteTooltip {
+    private static final Map<Component, EmoteTooltip> TOOLTIPS = new WeakHashMap<>();
+    private static final int TITLE = 0xE6EEF8;
+    private static final int SECONDARY = 0x8A9BB8;
+    private static final int EFFECT = 0x7FD8FF;
+    private final FormattedCharSequence preview;
+
+    private EmoteTooltip(List<ChatLayers.Layer> group) {
+        preview = FormattedCharSequence.composite(group.stream()
+            .map(layer -> FormattedCharSequence.codepoint(ChatLayers.PLACEHOLDER, layer.style().withHoverEvent(null)))
+            .toList());
+    }
+
+    static HoverEvent.ShowText hover(List<ChatLayers.Layer> group) {
+        var title = new StringJoiner(" + ");
+        var syntax = new StringBuilder();
+        var effects = new ArrayList<String>();
+        var sourceLines = new ArrayList<String>();
+        for (var layer : group) {
+            title.add(layer.emote().getName());
+            String details = layer.emote().getTooltip().getString();
+            int newline = details.indexOf('\n');
+            String source = newline < 0 ? layer.emote().getSource() : details.substring(newline + 1).strip();
+            sourceLines.add(group.size() == 1 ? source : layer.emote().getName() + " · " + source);
+            if (!syntax.isEmpty()) {
+                syntax.append(layer.explicit() ? " + " : " ");
+            }
+            for (String token : layer.modifiers()) {
+                syntax.append(token).append(' ');
+                String effect = label(token);
+                if (!effects.contains(effect)) {
+                    effects.add(effect);
+                }
+            }
+            syntax.append(layer.emote().getName());
+        }
+
+        var text = Component.literal(title.toString()).withColor(TITLE).withStyle(ChatFormatting.BOLD);
+        for (String sourceLine : sourceLines) {
+            text.append("\n").append(Component.literal(sourceLine).withStyle(Style.EMPTY.withColor(SECONDARY).withBold(false)));
+        }
+        if (!effects.isEmpty()) {
+            text.append("\n").append(Component.literal(String.join(" · ", effects))
+                .withStyle(Style.EMPTY.withColor(EFFECT).withBold(false)));
+        }
+        if (!effects.isEmpty() || group.size() > 1) {
+            text.append("\n").append(Component.literal(syntax.toString()).withColor(TITLE));
+        }
+        TOOLTIPS.put(text, new EmoteTooltip(group));
+        return new HoverEvent.ShowText(text);
+    }
+
+    public static List<ClientTooltipComponent> layout(Component text, Font font, int maxWidth) {
+        var tooltip = TOOLTIPS.get(text);
+        if (tooltip == null) {
+            return List.of();
+        }
+        List<ClientTooltipComponent> parts = new ArrayList<>();
+        int naturalWidth = font.width(tooltip.preview);
+        if (naturalWidth > 0) {
+            float height = ChatLayers.lineHeight(Minecraft.getInstance());
+            float scale = Math.min(2.8f, (float) maxWidth / naturalWidth);
+            parts.add(new Preview(tooltip.preview, (int) Math.ceil(naturalWidth * scale),
+                (int) Math.ceil(height * scale) + 6, scale, 1 + (int) Math.ceil((height - font.lineHeight) * .5)));
+        }
+        for (var line : font.split(text, maxWidth)) {
+            parts.add(new CenteredText(line));
+        }
+        return parts;
+    }
+
+    private static String label(String token) {
+        return switch (token) {
+            case "w!" -> "Шире";
+            case "h!" -> "Отражение по горизонтали";
+            case "v!" -> "Отражение по вертикали";
+            case "l!" -> "Поворот влево";
+            case "r!" -> "Поворот вправо";
+            case "z!" -> "Без пробела";
+            default -> token;
+        };
+    }
+
+    private record CenteredText(FormattedCharSequence line) implements ClientTooltipComponent {
+        @Override
+        public int getWidth(Font font) {
+            return font.width(line);
+        }
+
+        @Override
+        public int getHeight(Font font) {
+            return font.lineHeight + 1;
+        }
+
+        @Override
+        public void extractImage(Font font, int x, int y, int width, int height, GuiGraphicsExtractor graphics) {
+            graphics.text(font, line, x + (width - getWidth(font)) / 2, y, 0xFFFFFFFF, false);
+        }
+    }
+
+    private record Preview(FormattedCharSequence image, int width, int height, float scale, int baseline) implements ClientTooltipComponent {
+        @Override
+        public int getWidth(Font font) {
+            return width;
+        }
+
+        @Override
+        public int getHeight(Font font) {
+            return height;
+        }
+
+        @Override
+        public void extractImage(Font font, int x, int y, int width, int height, GuiGraphicsExtractor graphics) {
+            var pose = graphics.pose();
+            pose.pushMatrix();
+            try {
+                pose.translate(x + (width - this.width) * .5f, y + 2);
+                pose.scale(scale, scale);
+                graphics.text(font, image, 0, baseline, 0xFFFFFFFF, false);
+            } finally {
+                pose.popMatrix();
+            }
+        }
+    }
+}
