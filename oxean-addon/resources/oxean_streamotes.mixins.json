@@ -6,6 +6,8 @@
     "EmoteHttpMixin",
     "StreamotesConfigMixin",
     "ChatWrapMixin",
+    "ChatWidthMixin",
+    "ChatAdvanceMixin",
     "ChatGlyphMixin"
   ],
   "injectors": {

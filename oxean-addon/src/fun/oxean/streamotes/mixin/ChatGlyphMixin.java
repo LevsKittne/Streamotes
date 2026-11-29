@@ -1,6 +1,7 @@
 package fun.oxean.streamotes.mixin;
 
 import fun.oxean.streamotes.ChatLayers;
+import fun.oxean.streamotes.TransformedGlyph;
 import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.client.Minecraft;
@@ -31,13 +32,13 @@ abstract class ChatGlyphMixin {
             return;
         }
         var icon = Compat.getEmote(state.style);
-        if (shadow || icon == null) return;
-        if (state.length < icon.getName().length()) {
-            result.setReturnValue(oxean$empty);
+        int flags = ChatLayers.flags(state.style);
+        if (shadow || icon == null || flags < 0) {
+            oxean$anchors.remove(state);
             return;
         }
 
-        boolean overlay = ChatLayers.isOverlay(icon);
+        boolean overlay = ChatLayers.isOverlay(flags);
         if (!icon.getTexture().isLoaded()) {
             if (!overlay) oxean$anchors.remove(state);
             icon.requestTexture();
@@ -46,18 +47,26 @@ abstract class ChatGlyphMixin {
         }
 
         Minecraft client = Minecraft.getInstance();
-        float spacing = (float) (client.options.chatLineSpacing().get() * 4);
-        float height = client.font.lineHeight + spacing * 2;
-        float width = icon.getRenderWidth(height);
+        float height = ChatLayers.lineHeight(client);
+        float spacing = (height - client.font.lineHeight) * .5f;
+        var size = ChatLayers.size(icon, flags, height);
+        float width = size.width();
         if (!overlay) {
             oxean$anchors.put(state, new float[] {x, y, width});
         } else {
             float[] anchor = oxean$anchors.get(state);
-            if (anchor != null && y == anchor[1] && Math.abs(x - anchor[0] - anchor[2]) < .25f) {
-                width = Math.min(width, anchor[2]);
-                x = anchor[0] + (anchor[2] - width) * .5f;
+            if (anchor == null || y != anchor[1] || Math.abs(x - anchor[0] - anchor[2]) >= .25f) {
+                result.setReturnValue(oxean$empty);
+                return;
             }
+            width = Math.min(width, anchor[2]);
+            x = anchor[0] + (anchor[2] - width) * .5f;
         }
-        result.setReturnValue(new EmoticonGlyph(icon, x, y - spacing - 1f, width, height, state.color));
+        y += (height - size.height()) * .5f - spacing - 1f;
+        if ((flags & (ChatLayers.FLIP_X | ChatLayers.FLIP_Y | ChatLayers.ROTATED)) != 0) {
+            result.setReturnValue(new TransformedGlyph(icon, x, y, width, size.height(), state.color, flags));
+        } else {
+            result.setReturnValue(new EmoticonGlyph(icon, x, y, width, size.height(), state.color));
+        }
     }
 }

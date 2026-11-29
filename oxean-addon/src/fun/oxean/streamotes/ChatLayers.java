@@ -5,14 +5,34 @@ import java.lang.invoke.VarHandle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import net.minecraft.client.ComponentCollector;
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
 import xeed.mc.streamotes.Compat;
 import xeed.mc.streamotes.emoticon.Emoticon;
 
 public final class ChatLayers {
+    public static final int PLACEHOLDER = 0xFFFC;
+    public static final int WIDE = 1;
+    public static final int FLIP_X = 2;
+    public static final int FLIP_Y = 4;
+    public static final int LEFT = 8;
+    public static final int RIGHT = 16;
+    public static final int ROTATED = LEFT | RIGHT;
+    private static final int NO_SPACE = 32;
+    private static final int OVERLAY = 64;
+    private static final String MARKER = "oxean_streamotes:";
+    private static final String[] MARKS = new String[128];
+    private static final Pattern PARTS = Pattern.compile("\\h+|\\S+|\\s", Pattern.UNICODE_CHARACTER_CLASS);
     private static final VarHandle ZERO_WIDTH = zeroWidthField();
+
+    static {
+        for (int i = 0; i < MARKS.length; i++) {
+            MARKS[i] = MARKER + (char) (0x100 + i);
+        }
+    }
 
     private ChatLayers() {
     }
@@ -30,42 +50,133 @@ public final class ChatLayers {
         return (boolean) ZERO_WIDTH.get(icon);
     }
 
+    public static int flags(Style style) {
+        String marker = style.getInsertion();
+        if (marker == null || marker.length() != MARKER.length() + 1 || !marker.startsWith(MARKER)) {
+            return -1;
+        }
+        int flags = marker.charAt(MARKER.length()) - 0x100;
+        return flags >= 0 && flags < MARKS.length ? flags : -1;
+    }
+
+    public static boolean isOverlay(int flags) {
+        return (flags & OVERLAY) != 0;
+    }
+
+    public static float lineHeight(Minecraft client) {
+        return client.font.lineHeight + (float) (client.options.chatLineSpacing().get() * 8);
+    }
+
+    public static Size size(Emoticon icon, int flags, float height) {
+        float width = icon.getRenderWidth(height);
+        if (width <= 0) {
+            return new Size(0, height);
+        }
+        if ((flags & WIDE) != 0) {
+            width = Math.max(width, height * 4);
+        }
+        if ((flags & ROTATED) != 0) {
+            float scale = Math.min(1, height / width);
+            return new Size(height * scale, width * scale);
+        }
+        return new Size(width, height);
+    }
+
+    public static float advance(Emoticon icon, int flags) {
+        return isOverlay(flags) ? 0 : size(icon, flags, lineHeight(Minecraft.getInstance())).width();
+    }
+
     public static FormattedText joinOverlays(FormattedText text) {
         var stack = new Stack();
         text.visit(stack::append, Style.EMPTY);
-        stack.flushGap();
+        stack.flushPending();
         return stack.changed ? stack.output.getResultOrEmpty() : text;
+    }
+
+    public record Size(float width, float height) {
+    }
+
+    private static int modifier(String token) {
+        return switch (token) {
+            case "w!" -> WIDE;
+            case "h!" -> FLIP_X;
+            case "v!" -> FLIP_Y;
+            case "l!" -> LEFT;
+            case "r!" -> RIGHT;
+            case "z!" -> NO_SPACE;
+            default -> 0;
+        };
     }
 
     private static final class Stack {
         private final ComponentCollector output = new ComponentCollector();
-        private final List<FormattedText> gap = new ArrayList<>();
+        private final List<FormattedText> pending = new ArrayList<>();
         private boolean hasBase;
+        private boolean explicitOverlay;
+        private int modifiers;
+        private int prefixStart;
         private boolean changed;
 
         private Optional<Void> append(Style style, String value) {
-            if (value.isEmpty()) return Optional.empty();
-            var span = FormattedText.of(value, style);
             var emote = Compat.getEmote(style);
-            if (emote == null && hasBase && value.codePoints().allMatch(Stack::isHorizontalSpace)) {
-                gap.add(span);
-                return Optional.empty();
-            }
-            boolean overlay = emote != null && isOverlay(emote);
-            if (overlay && hasBase && !gap.isEmpty()) {
-                gap.clear();
-                changed = true;
+            if (emote != null && value.equals(emote.getName())) {
+                appendToken(value, style, emote);
             } else {
-                flushGap();
+                var parts = PARTS.matcher(value);
+                while (parts.find()) {
+                    appendToken(parts.group(), style, null);
+                }
             }
-            output.append(span);
-            hasBase = emote != null && (!overlay || hasBase);
             return Optional.empty();
         }
 
-        private void flushGap() {
-            gap.forEach(output::append);
-            gap.clear();
+        private void appendToken(String value, Style style, Emoticon emote) {
+            var span = FormattedText.of(value, style);
+            if (value.codePoints().allMatch(Stack::isHorizontalSpace)) {
+                pending.add(span);
+                return;
+            }
+            int flag = emote != null || style.getFont().equals(Compat.getDefaultFont()) ? modifier(value) : 0;
+            if (flag != 0) {
+                if (modifiers == 0) {
+                    prefixStart = pending.size();
+                }
+                if ((flag & ROTATED) != 0) {
+                    modifiers &= ~ROTATED;
+                }
+                modifiers |= flag;
+                pending.add(span);
+                return;
+            }
+            if (value.equals("+") && hasBase && modifiers == 0 && !explicitOverlay) {
+                explicitOverlay = true;
+                pending.add(span);
+                return;
+            }
+            if (emote == null) {
+                flushPending();
+                output.append(span);
+                hasBase = false;
+                return;
+            }
+            boolean overlay = hasBase && (explicitOverlay || isOverlay(emote));
+            if (overlay || (hasBase && (modifiers & NO_SPACE) != 0)) {
+                pending.clear();
+            } else if (modifiers != 0) {
+                pending.subList(prefixStart, pending.size()).clear();
+            }
+            int flags = modifiers | (overlay ? OVERLAY : 0);
+            flushPending();
+            output.append(FormattedText.of(Character.toString(PLACEHOLDER), style.withInsertion(MARKS[flags])));
+            changed = true;
+            hasBase = true;
+        }
+
+        private void flushPending() {
+            pending.forEach(output::append);
+            pending.clear();
+            explicitOverlay = false;
+            modifiers = 0;
         }
 
         private static boolean isHorizontalSpace(int code) {
