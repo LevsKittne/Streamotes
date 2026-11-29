@@ -13,6 +13,8 @@ import xeed.mc.streamotes.EmoticonGlyph;
 import xeed.mc.streamotes.emoticon.Emoticon;
 
 public final class TransformedGlyph extends EmoticonGlyph {
+    private static final int[] SHAKE_X = {0, 2, 1, -2, 0, 2, -1, -2, 2, -1};
+    private static final int[] SHAKE_Y = {1, 0, -2, 1, -1, 2, -1, 2, 1, -2};
     private final Emoticon icon;
     private final int flags;
     private final int tint;
@@ -31,7 +33,7 @@ public final class TransformedGlyph extends EmoticonGlyph {
         return new TextRenderable.Styled() {
             @Override
             public void render(Matrix4fc transform, VertexConsumer vertices, int light, boolean seeThrough) {
-                if ((flags & (ChatLayers.FLIP_X | ChatLayers.FLIP_Y | ChatLayers.ROTATED)) == 0) {
+                if ((flags & (ChatLayers.FLIP_X | ChatLayers.FLIP_Y | ChatLayers.ROTATED | ChatLayers.PARTY | ChatLayers.SHAKE)) == 0) {
                     original.render(transform, vertices, light, seeThrough);
                     return;
                 }
@@ -39,10 +41,27 @@ public final class TransformedGlyph extends EmoticonGlyph {
                     icon.updateAnimation();
                 }
                 Matrix4f matrix = new Matrix4f(transform);
-                corner(matrix, vertices, light, original.left(), original.bottom(), 0, 1);
-                corner(matrix, vertices, light, original.right(), original.bottom(), 1, 1);
-                corner(matrix, vertices, light, original.right(), original.top(), 1, 0);
-                corner(matrix, vertices, light, original.left(), original.top(), 0, 0);
+                long time = System.nanoTime();
+                int shade = tint;
+                if ((flags & ChatLayers.PARTY) != 0) {
+                    int phase = (int) (Math.floorMod(time, 1500000000L) * 256 / 1500000000L);
+                    shade = (tint & 0xff000000) | (phase << 16) | 0xffff;
+                }
+                float shakeX = 0;
+                float shakeY = 0;
+                if ((flags & ChatLayers.SHAKE) != 0) {
+                    int phase = (int) (Math.floorMod(time, 500000000L) / 50000000L);
+                    shakeX = SHAKE_X[phase] * .45f;
+                    shakeY = SHAKE_Y[phase] * .45f;
+                }
+                float left = original.left() + shakeX;
+                float right = original.right() + shakeX;
+                float top = original.top() + shakeY;
+                float bottom = original.bottom() + shakeY;
+                corner(matrix, vertices, light, shade, left, bottom, 0, 1);
+                corner(matrix, vertices, light, shade, right, bottom, 1, 1);
+                corner(matrix, vertices, light, shade, right, top, 1, 0);
+                corner(matrix, vertices, light, shade, left, top, 0, 0);
             }
 
             @Override
@@ -57,7 +76,7 @@ public final class TransformedGlyph extends EmoticonGlyph {
 
             @Override
             public RenderPipeline guiPipeline() {
-                return original.guiPipeline();
+                return EmoteShaders.forFlags(flags);
             }
 
             @Override
@@ -87,7 +106,7 @@ public final class TransformedGlyph extends EmoticonGlyph {
         };
     }
 
-    private void corner(Matrix4f matrix, VertexConsumer vertices, int light, float x, float y, int dx, int dy) {
+    private void corner(Matrix4f matrix, VertexConsumer vertices, int light, int shade, float x, float y, int dx, int dy) {
         int u = dx;
         int v = dy;
         if ((flags & ChatLayers.RIGHT) != 0) {
@@ -105,6 +124,6 @@ public final class TransformedGlyph extends EmoticonGlyph {
         }
         float texX = (icon.getCurrentFrameTexCoordX() + u * icon.getWidth()) / (float) icon.getSheetWidth();
         float texY = (icon.getCurrentFrameTexCoordY() + v * icon.getHeight()) / (float) icon.getSheetHeight();
-        vertices.addVertex(matrix, x, y, 0).setColor(tint).setUv(texX, texY).setLight(light);
+        vertices.addVertex(matrix, x, y, 0).setColor(shade).setUv(texX, texY).setLight(light);
     }
 }

@@ -9,7 +9,8 @@
     "ChatWidthMixin",
     "ChatAdvanceMixin",
     "ChatGlyphMixin",
-    "EmoteTooltipMixin"
+    "EmoteTooltipMixin",
+    "RenderPipelinesAccess"
   ],
   "injectors": {
     "defaultRequire": 1

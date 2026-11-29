@@ -11,8 +11,10 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.Style;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 
 public final class EmoteTooltip {
@@ -20,6 +22,8 @@ public final class EmoteTooltip {
     private static final int TITLE = 0xE6EEF8;
     private static final int SECONDARY = 0x8A9BB8;
     private static final int EFFECT = 0x7FD8FF;
+    private static final Identifier OXEAN_FONT_FILE = Identifier.fromNamespaceAndPath("oxean", "font/tiny.json");
+    private static final FontDescription OXEAN_FONT = new FontDescription.Resource(Identifier.fromNamespaceAndPath("oxean", "tiny"));
     private final FormattedCharSequence preview;
 
     private EmoteTooltip(List<ChatLayers.Layer> group) {
@@ -42,14 +46,15 @@ public final class EmoteTooltip {
             if (!syntax.isEmpty()) {
                 syntax.append(layer.explicit() ? " + " : " ");
             }
-            for (String token : layer.modifiers()) {
+            for (String token : layer.prefixes()) {
                 syntax.append(token).append(' ');
-                String effect = label(token);
-                if (!effects.contains(effect)) {
-                    effects.add(effect);
-                }
+                addEffect(effects, token);
             }
             syntax.append(layer.emote().getName());
+            for (String token : layer.suffixes()) {
+                syntax.append(' ').append(token);
+                addEffect(effects, token);
+            }
         }
 
         var text = Component.literal(title.toString()).withColor(TITLE).withStyle(ChatFormatting.BOLD);
@@ -80,22 +85,30 @@ public final class EmoteTooltip {
             parts.add(new Preview(tooltip.preview, (int) Math.ceil(naturalWidth * scale),
                 (int) Math.ceil(height * scale) + 6, scale, 1 + (int) Math.ceil((height - font.lineHeight) * .5)));
         }
-        for (var line : font.split(text, maxWidth)) {
+        Component labels = Minecraft.getInstance().getResourceManager().getResource(OXEAN_FONT_FILE).isPresent()
+            ? text.copy().withStyle(style -> style.withFont(OXEAN_FONT)) : text;
+        for (var line : font.split(labels, maxWidth)) {
             parts.add(new CenteredText(line));
         }
         return parts;
     }
 
-    private static String label(String token) {
-        return switch (token) {
-            case "w!" -> "Шире";
-            case "h!" -> "Отражение по горизонтали";
-            case "v!" -> "Отражение по вертикали";
+    private static void addEffect(List<String> effects, String token) {
+        String label = switch (token) {
+            case "w!", "ffzW" -> "Шире";
+            case "h!", "ffzX" -> "Отражение по горизонтали";
+            case "v!", "ffzY" -> "Отражение по вертикали";
             case "l!" -> "Поворот влево";
             case "r!" -> "Поворот вправо";
             case "z!" -> "Без пробела";
+            case "p!" -> "Вечеринка";
+            case "c!", "ffzCursed" -> "Проклятый";
+            case "s!" -> "Дрожание";
             default -> token;
         };
+        if (!effects.contains(label)) {
+            effects.add(label);
+        }
     }
 
     private record CenteredText(FormattedCharSequence line) implements ClientTooltipComponent {

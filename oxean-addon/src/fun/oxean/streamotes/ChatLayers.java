@@ -23,8 +23,11 @@ public final class ChatLayers {
     public static final int ROTATED = LEFT | RIGHT;
     private static final int NO_SPACE = 32;
     private static final int OVERLAY = 64;
+    public static final int PARTY = 128;
+    public static final int CURSED = 256;
+    public static final int SHAKE = 512;
     private static final String MARKER = "oxean_streamotes:";
-    private static final String[] MARKS = new String[128];
+    private static final String[] MARKS = new String[1024];
     private static final Pattern PARTS = Pattern.compile("\\h+|\\S+|\\s", Pattern.UNICODE_CHARACTER_CLASS);
     private static final VarHandle ZERO_WIDTH = zeroWidthField();
 
@@ -77,7 +80,7 @@ public final class ChatLayers {
                 return new Size(height, height);
             }
             float scale = Math.min(1, height / width);
-            return new Size(height * scale, width * scale);
+            return new Size(Math.max(height * .65f, height * scale), width * scale);
         }
         return new Size((flags & WIDE) == 0 ? width : Math.max(width, height * 4), height);
     }
@@ -97,7 +100,14 @@ public final class ChatLayers {
     public record Size(float width, float height) {
     }
 
-    record Layer(Emoticon emote, Style style, List<String> modifiers, boolean explicit) {
+    record Layer(Emoticon emote, Style style, List<String> prefixes, List<String> suffixes, boolean explicit) {
+        Layer appendSuffix(String token) {
+            var tokens = new ArrayList<>(suffixes);
+            if (!tokens.contains(token)) {
+                tokens.add(token);
+            }
+            return new Layer(emote, style.withInsertion(MARKS[flags(style) | suffix(token)]), prefixes, List.copyOf(tokens), explicit);
+        }
     }
 
     private static int modifier(String token) {
@@ -108,6 +118,19 @@ public final class ChatLayers {
             case "l!" -> LEFT;
             case "r!" -> RIGHT;
             case "z!" -> NO_SPACE;
+            case "p!" -> PARTY;
+            case "c!" -> CURSED;
+            case "s!" -> SHAKE;
+            default -> 0;
+        };
+    }
+
+    private static int suffix(String token) {
+        return switch (token) {
+            case "ffzW" -> WIDE;
+            case "ffzX" -> FLIP_X;
+            case "ffzY" -> FLIP_Y;
+            case "ffzCursed" -> CURSED;
             default -> 0;
         };
     }
@@ -141,7 +164,8 @@ public final class ChatLayers {
                 pending.add(span);
                 return;
             }
-            int flag = emote != null || style.getFont().equals(Compat.getDefaultFont()) ? modifier(value) : 0;
+            boolean emoteText = emote != null || style.getFont().equals(Compat.getDefaultFont());
+            int flag = emoteText ? modifier(value) : 0;
             if (flag != 0) {
                 if (modifiers == 0) {
                     prefixStart = pending.size();
@@ -158,6 +182,12 @@ public final class ChatLayers {
                 return;
             }
             boolean hasBase = !group.isEmpty();
+            if (hasBase && modifiers == 0 && !explicitOverlay && emoteText && suffix(value) != 0) {
+                group.set(group.size() - 1, group.getLast().appendSuffix(value));
+                pending.clear();
+                changed = true;
+                return;
+            }
             if (value.equals("+") && hasBase && modifiers == 0 && !explicitOverlay) {
                 explicitOverlay = true;
                 pending.add(span);
@@ -179,7 +209,7 @@ public final class ChatLayers {
                 pending.subList(prefixStart, pending.size()).clear();
             }
             int flags = modifiers | (overlay ? OVERLAY : 0);
-            group.add(new Layer(emote, style.withInsertion(MARKS[flags]), List.copyOf(modifierTokens), explicitOverlay));
+            group.add(new Layer(emote, style.withInsertion(MARKS[flags]), List.copyOf(modifierTokens), List.of(), explicitOverlay));
             flushPending();
             changed = true;
         }

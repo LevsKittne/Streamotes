@@ -63,6 +63,7 @@ public final class StreamotesPack implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        EmoteShaders.register();
         ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> {
             var server = mc.getCurrentServer();
             if (server == null || !SERVERS.contains(ServerAddress.parseString(server.ip).getHost().toLowerCase(Locale.ROOT))) {

@@ -51,6 +51,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT: ${{ steps.build.outputs.artifact }}
         run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            existing=$(mktemp -d)
+            trap 'rm -rf -- "$existing"' EXIT
+            gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir "$existing" \
+              --pattern "$(basename "$ARTIFACT")" --pattern "$(basename "$ARTIFACT").sha256"
+            cmp "$ARTIFACT" "$existing/$(basename "$ARTIFACT")"
+            cmp "$ARTIFACT.sha256" "$existing/$(basename "$ARTIFACT").sha256"
+            exit 0
+          fi
           notes=$(printf 'Fabric add-on for Minecraft Java 26.3 and Streamotes 1.2.16.\n\nVerify the JAR with `gh attestation verify %s -R %s`.' "$(basename "$ARTIFACT")" "$GITHUB_REPOSITORY")
           gh release create "$GITHUB_REF_NAME" "$ARTIFACT" "$ARTIFACT.sha256" \
             --verify-tag --latest --title "Oxean Streamotes ${GITHUB_REF_NAME#oxean-addon-v}" \
